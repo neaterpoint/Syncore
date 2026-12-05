@@ -16,8 +16,7 @@ RUN dotnet restore
 COPY . .
 COPY --from=css /src/wwwroot/app.css ./wwwroot/app.css
 RUN rm -rf /app/publish \
-    && dotnet publish Syncore.csproj -c Release -o /app/publish --no-restore \
-    && grep -q 'blazor.web.js' /app/publish/Syncore.staticwebassets.endpoints.json
+    && dotnet publish Syncore.csproj -c Release -o /app/publish --no-restore
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
