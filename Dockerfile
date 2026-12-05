@@ -16,11 +16,7 @@ RUN dotnet restore
 COPY . .
 COPY --from=css /src/wwwroot/app.css ./wwwroot/app.css
 RUN rm -rf /app/publish \
-    && dotnet publish Syncore.csproj -c Release -o /app/publish --no-restore \
-    && asset="$(find / -type f -path '*/_framework/blazor.web.js' -print -quit 2>/dev/null)" \
-    && test -n "$asset" \
-    && mkdir -p /app/publish/wwwroot/_framework \
-    && cp "$asset" /app/publish/wwwroot/_framework/blazor.web.js
+    && dotnet publish Syncore.csproj -c Release -o /app/publish --no-restore
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
