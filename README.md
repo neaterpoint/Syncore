@@ -93,6 +93,32 @@ The in-memory session store is for local development and a single app instance.
 Restarting the app signs users out. Use a shared protected session store before
 deploying multiple app instances.
 
+## Free client preview on Render
+
+The repository includes a multi-stage `Dockerfile` that builds Tailwind CSS,
+publishes the .NET app, and listens on Render's `PORT` environment variable.
+
+1. Push the Dockerfile and the version to test to the Git branch Render will
+   deploy.
+2. In Render, create a **Web Service** connected to this repository. Set the
+   runtime to **Docker**, leave the Root Directory blank, and use
+   `./Dockerfile` as the Dockerfile path.
+3. Select the **Free** instance type. The app listens on port `10000` by
+   default; Render's `PORT` value overrides it when provided.
+4. Add these environment variables in Render. Use the staging Supabase
+   project's values:
+   - `ASPNETCORE_ENVIRONMENT` = `Production`
+   - `Supabase__Url` = the Supabase project URL
+   - `Supabase__PublishableKey` = the Supabase publishable key
+5. Deploy the service and copy its HTTPS URL. In Supabase Auth URL
+   configuration, set that URL as the Site URL and add
+   `https://YOUR_RENDER_HOST/**` to the allowed redirect URLs.
+
+Render's free service sleeps when idle and may take about a minute to wake.
+Restarts, sleep, and redeploys clear this app's in-memory sessions, so testers
+may need to sign in again. Keep the service to one instance; multi-instance
+hosting requires a shared protected session store.
+
 ## Database source of truth
 
 The SQL migrations in `supabase/migrations/` define the current database schema,

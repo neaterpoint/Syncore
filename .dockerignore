@@ -1,0 +1,10 @@
+.git/
+.vs/
+**/bin/
+**/obj/
+node_modules/
+artifacts/
+.env*
+appsettings.*.local.json
+appsettings.*.secrets.json
+wwwroot/app.css
