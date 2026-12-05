@@ -17,7 +17,7 @@ COPY . .
 COPY --from=css /src/wwwroot/app.css ./wwwroot/app.css
 RUN rm -rf /app/publish \
     && dotnet publish Syncore.csproj -c Release -o /app/publish --no-restore \
-    && test -s /app/publish/wwwroot/_framework/blazor.web.js
+    && grep -q 'blazor.web.js' /app/publish/Syncore.staticwebassets.endpoints.json
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
