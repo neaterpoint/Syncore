@@ -17,8 +17,7 @@ COPY . .
 COPY --from=css /src/wwwroot/app.css ./wwwroot/app.css
 RUN rm -rf /app/publish \
     && dotnet publish Syncore.csproj -c Release -o /app/publish --no-restore \
-    && package_cache="$(dotnet nuget locals global-packages --list | sed 's/^global-packages: //')" \
-    && asset="$(find "$package_cache/microsoft.aspnetcore.app.internal.assets" -path '*/_framework/blazor.web.js' -type f -print -quit)" \
+    && asset="$(find / -type f -path '*/_framework/blazor.web.js' -print -quit 2>/dev/null)" \
     && test -n "$asset" \
     && mkdir -p /app/publish/wwwroot/_framework \
     && cp "$asset" /app/publish/wwwroot/_framework/blazor.web.js
