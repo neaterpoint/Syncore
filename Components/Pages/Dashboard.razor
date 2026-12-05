@@ -27,7 +27,7 @@
                 <h1>Your projects</h1>
                 <p class="muted-copy">A quick view of your workspaces and what needs your attention.</p>
             </div>
-            @if (dashboard.Projects.Count > 0)
+            @if (dashboard.Projects.Count > 0 || dashboard.ClosedProjects.Count > 0)
             {
                 <div class="heading-actions">
                     <a class="button button-secondary" href="/projects/join"><svg aria-hidden="true"><use href="/images/icons.svg#users"></use></svg> Join project</a>
@@ -36,7 +36,7 @@
             }
         </div>
 
-        @if (dashboard.Projects.Count == 0)
+        @if (dashboard.Projects.Count == 0 && dashboard.ClosedProjects.Count == 0)
         {
             <div class="empty-state first-project-state">
                 <span class="empty-state-icon"><svg aria-hidden="true"><use href="/images/icons.svg#folder-plus"></use></svg></span>
@@ -61,26 +61,33 @@
                         <a class="quiet-link" href="/projects/new">Create one <span aria-hidden="true">→</span></a>
                     </div>
 
-                    <div class="project-list">
-                        @foreach (var project in dashboard.Projects)
-                        {
-                            var pendingCount = project.Tasks.Count(task => task.Status != WorkspaceTaskStatus.Done);
-                            <a class="project-card" href="@($"/project/{project.Id:D}")">
-                                <span class="project-mark"><svg aria-hidden="true"><use href="/images/icons.svg#folder-plus"></use></svg></span>
-                                <span class="project-card-copy">
-                                    <span class="project-card-title">@project.Title</span>
-                                    <span class="project-card-description">@project.Description</span>
-                                    <span class="project-card-meta">Led by @project.OwnerName <span aria-hidden="true">·</span> @project.Members.Count members</span>
-                                </span>
-                                <span class="project-card-stats">
-                                    <strong>@pendingCount</strong>
-                                    <small>open tasks</small>
-                                    <small>Created @project.CreatedAt.ToLocalTime().ToString("MMM d")</small>
-                                </span>
-                                <svg class="project-card-arrow" aria-hidden="true"><use href="/images/icons.svg#arrow-right"></use></svg>
-                            </a>
-                        }
-                    </div>
+                    @if (dashboard.Projects.Count > 0)
+                    {
+                        <div class="project-list">
+                            @foreach (var project in dashboard.Projects)
+                            {
+                                var pendingCount = project.Tasks.Count(task => task.Status != WorkspaceTaskStatus.Done);
+                                <a class="project-card" href="@($"/project/{project.Id:D}")">
+                                    <span class="project-mark"><svg aria-hidden="true"><use href="/images/icons.svg#folder-plus"></use></svg></span>
+                                    <span class="project-card-copy">
+                                        <span class="project-card-title">@project.Title</span>
+                                        <span class="project-card-description">@project.Description</span>
+                                        <span class="project-card-meta">Led by @project.OwnerName <span aria-hidden="true">·</span> @project.Members.Count members</span>
+                                    </span>
+                                    <span class="project-card-stats">
+                                        <strong>@pendingCount</strong>
+                                        <small>open tasks</small>
+                                        <small>Created @project.CreatedAt.ToLocalTime().ToString("MMM d")</small>
+                                    </span>
+                                    <svg class="project-card-arrow" aria-hidden="true"><use href="/images/icons.svg#arrow-right"></use></svg>
+                                </a>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <p class="empty-note">No active workspaces. Closed projects are listed below.</p>
+                    }
                 </section>
 
                 <aside class="dashboard-sidebar">
@@ -141,6 +148,37 @@
                     </section>
                 </aside>
             </div>
+
+            @if (dashboard.ClosedProjects.Count > 0)
+            {
+                <section class="panel projects-panel closed-projects-panel">
+                    <div class="panel-heading">
+                        <div>
+                            <h2>Closed projects <span class="count-pill">@dashboard.ClosedProjects.Count</span></h2>
+                            <p>Read-only project history</p>
+                        </div>
+                    </div>
+                    <div class="project-list">
+                        @foreach (var project in dashboard.ClosedProjects)
+                        {
+                            <a class="project-card" href="@($"/project/{project.Id:D}")">
+                                <span class="project-mark"><svg aria-hidden="true"><use href="/images/icons.svg#folder-plus"></use></svg></span>
+                                <span class="project-card-copy">
+                                    <span class="project-card-title">@project.Title</span>
+                                    <span class="project-card-description">@project.Description</span>
+                                    <span class="project-card-meta">Led by @project.OwnerName <span aria-hidden="true">·</span> @project.Members.Count members</span>
+                                </span>
+                                <span class="project-card-stats">
+                                    <strong>Closed</strong>
+                                    <small>Read-only</small>
+                                    <small>Created @project.CreatedAt.ToLocalTime().ToString("MMM d")</small>
+                                </span>
+                                <svg class="project-card-arrow" aria-hidden="true"><use href="/images/icons.svg#arrow-right"></use></svg>
+                            </a>
+                        }
+                    </div>
+                </section>
+            }
         }
     }
 </section>

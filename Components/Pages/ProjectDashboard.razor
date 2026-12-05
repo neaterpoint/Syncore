@@ -43,26 +43,62 @@
                 </div>
             </div>
             <div class="invite-card">
-                <span class="invite-icon"><svg aria-hidden="true"><use href="/images/icons.svg#link"></use></svg></span>
-                <span class="invite-label">Project invite code</span>
-                @if (string.IsNullOrWhiteSpace(inviteCode))
+                @if (Project.IsClosed)
                 {
-                    <button class="button button-small button-secondary" type="button" @onclick="CreateInviteAsync" disabled="@isCreatingInvite">
-                        @(isCreatingInvite ? "Creating…" : "Create invite code")
-                    </button>
+                    <span class="invite-icon"><svg aria-hidden="true"><use href="/images/icons.svg#info"></use></svg></span>
+                    <span class="invite-label">Closed project</span>
+                    <strong>Read-only</strong>
+                    <small>This project is preserved in your closed projects.</small>
                 }
                 else
                 {
-                    <strong>@inviteCode</strong>
-                    <small>Copy this code and share it with teammates.</small>
-                    <button class="text-button" type="button" @onclick="CreateInviteAsync" disabled="@isCreatingInvite">Create another code</button>
-                }
-                @if (!string.IsNullOrWhiteSpace(inviteError))
-                {
-                    <small class="form-error" role="alert">@inviteError</small>
+                    <span class="invite-icon"><svg aria-hidden="true"><use href="/images/icons.svg#link"></use></svg></span>
+                    <span class="invite-label">Project invite code</span>
+                    @if (string.IsNullOrWhiteSpace(inviteCode))
+                    {
+                        <button class="button button-small button-secondary" type="button" @onclick="CreateInviteAsync" disabled="@isCreatingInvite">
+                            @(isCreatingInvite ? "Creating…" : "Create invite code")
+                        </button>
+                    }
+                    else
+                    {
+                        <strong>@inviteCode</strong>
+                        <small>Copy this code and share it with teammates.</small>
+                        <button class="text-button" type="button" @onclick="CreateInviteAsync" disabled="@isCreatingInvite">Create another code</button>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(inviteError))
+                    {
+                        <small class="form-error" role="alert">@inviteError</small>
+                    }
                 }
             </div>
         </div>
+
+        @if (Project.IsClosed)
+        {
+            <div class="empty-note" role="status">This project is closed. Its tasks and resources are available for reference only.</div>
+        }
+        else if (CanManageProject)
+        {
+            <div class="project-close-actions">
+                @if (!showCloseConfirmation)
+                {
+                    <button class="text-button" type="button" @onclick="() => showCloseConfirmation = true">Close this project</button>
+                }
+                else
+                {
+                    <p>Closing makes the project read-only and removes it from Workspaces. You can still find it under Closed projects.</p>
+                    <button class="button button-small button-secondary" type="button" @onclick="() => showCloseConfirmation = false">Cancel</button>
+                    <button class="button button-small button-primary" type="button" @onclick="CloseProjectAsync" disabled="@isClosingProject">
+                        @(isClosingProject ? "Closing…" : "Confirm close")
+                    </button>
+                }
+                @if (!string.IsNullOrWhiteSpace(closeError))
+                {
+                    <p class="form-error" role="alert">@closeError</p>
+                }
+            </div>
+        }
 
         <div class="workspace-grid">
             <section class="panel workspace-panel">
@@ -71,18 +107,29 @@
                         <h2>Tasks <span class="count-pill">@Project.Tasks.Count(task => task.Status != WorkspaceTaskStatus.Done) open</span></h2>
                         <p>Keep next steps visible and moving</p>
                     </div>
-                    <button class="button button-small button-secondary" type="button" @onclick="() => showTaskForm = !showTaskForm">
-                        <svg aria-hidden="true"><use href="/images/icons.svg#plus"></use></svg> Add task
-                    </button>
+                    @if (!Project.IsClosed)
+                    {
+                        <button class="button button-small button-secondary" type="button" @onclick="() => showTaskForm = !showTaskForm">
+                            <svg aria-hidden="true"><use href="/images/icons.svg#plus"></use></svg> Add task
+                        </button>
+                    }
                 </div>
 
-                @if (showTaskForm)
+                @if (showTaskForm && !Project.IsClosed)
                 {
                     <form class="inline-form task-create-form" @onsubmit="AddTaskAsync" @onsubmit:preventDefault>
                         <label class="sr-only" for="task-title">Task title</label>
                         <input id="task-title" type="text" maxlength="200" placeholder="What needs to get done?" required @bind="newTaskTitle" @bind:event="oninput" />
                         <label class="sr-only" for="task-due">Due date</label>
                         <input id="task-due" type="date" @bind="newTaskDueDate" />
+                        <label class="sr-only" for="task-assignee">Task assignment</label>
+                        <select id="task-assignee" class="task-assignee-select" @bind="newTaskAssignedUserId">
+                            <option value="">Open for anyone to claim</option>
+                            @foreach (var member in Project.Members)
+                            {
+                                <option value="@member.UserId">@member.Nickname</option>
+                            }
+                        </select>
                         <button class="button button-primary button-small" type="submit"
                                 disabled="@(string.IsNullOrWhiteSpace(newTaskTitle) || isSavingTask)">
                             @(isSavingTask ? "Saving…" : "Save")
@@ -112,20 +159,34 @@
                                     {
                                         <small>@task.Description</small>
                                     }
-                                    <small class="task-meta">Assigned to @task.AssignedTo
+                                    <small class="task-meta">
+                                        @(task.AssignedUserId is null ? "Open for anyone to claim" : $"Assigned to {task.AssignedTo}")
                                         @if (task.DueAt is not null)
                                         {
                                             <span> · Due @task.DueAt.Value.ToLocalTime().ToString("MMM d")</span>
                                         }
                                     </small>
                                 </span>
-                                <label class="sr-only" for="@($"status-{task.Id:N}")">Status for @task.Title</label>
-                                <select id="@($"status-{task.Id:N}")" class="status-select" value="@StatusLabel(task.Status)"
-                                        @onchange="args => SetStatusAsync(task, args)">
-                                    <option>To do</option>
-                                    <option>In progress</option>
-                                    <option>Done</option>
-                                </select>
+                                @if (!Project.IsClosed && task.AssignedUserId is null && task.Status != WorkspaceTaskStatus.Done)
+                                {
+                                    <button class="button button-small button-secondary" type="button" @onclick="() => ClaimTaskAsync(task)">
+                                        Claim task
+                                    </button>
+                                }
+                                else if (!Project.IsClosed && task.AssignedUserId == currentUserId?.ToString())
+                                {
+                                    <label class="sr-only" for="@($"status-{task.Id:N}")">Status for @task.Title</label>
+                                    <select id="@($"status-{task.Id:N}")" class="status-select" value="@StatusLabel(task.Status)"
+                                            @onchange="args => SetStatusAsync(task, args)">
+                                        <option>To do</option>
+                                        <option>In progress</option>
+                                        <option>Done</option>
+                                    </select>
+                                }
+                                else
+                                {
+                                    <span class="task-status-label">@StatusLabel(task.Status)</span>
+                                }
                             </article>
                         }
                     </div>
@@ -146,20 +207,23 @@
                         <h2>Shared resources <span class="count-pill">@Project.Links.Count</span></h2>
                         <p>Useful links, all in one place</p>
                     </div>
-                    <button class="button button-small button-secondary" type="button" @onclick="() => showLinkForm = !showLinkForm">
-                        <svg aria-hidden="true"><use href="/images/icons.svg#plus"></use></svg> Add link
-                    </button>
+                    @if (!Project.IsClosed)
+                    {
+                        <button class="button button-small button-secondary" type="button" @onclick="() => showLinkForm = !showLinkForm">
+                            <svg aria-hidden="true"><use href="/images/icons.svg#plus"></use></svg> Add link
+                        </button>
+                    }
                 </div>
 
-                @if (showLinkForm)
+                @if (showLinkForm && !Project.IsClosed)
                 {
                     <form class="inline-form link-create-form" @onsubmit="AddLinkAsync" @onsubmit:preventDefault>
                         <label class="sr-only" for="link-url">Web address</label>
                         <input id="link-url" type="url" maxlength="2048" placeholder="https://…" required @bind="newLinkUrl" @bind:event="oninput" />
-                        <label class="sr-only" for="link-source">Source platform</label>
-                        <input id="link-source" type="text" maxlength="80" placeholder="Platform (optional)" @bind="newLinkSource" @bind:event="oninput" />
+                        <label class="sr-only" for="link-title">Resource title</label>
+                        <input id="link-title" type="text" maxlength="200" placeholder="What is this link for?" required @bind="newLinkTitle" @bind:event="oninput" />
                         <button class="button button-primary button-small" type="submit"
-                                disabled="@(string.IsNullOrWhiteSpace(newLinkUrl) || isSavingLink)">
+                                disabled="@(string.IsNullOrWhiteSpace(newLinkUrl) || string.IsNullOrWhiteSpace(newLinkTitle) || isSavingLink)">
                             @(isSavingLink ? "Saving…" : "Save link")
                         </button>
                     </form>
@@ -177,7 +241,7 @@
                             <a class="resource-row" href="@link.Url" target="_blank" rel="noopener noreferrer">
                                 <span class="resource-icon"><svg aria-hidden="true"><use href="/images/icons.svg#external-link"></use></svg></span>
                                 <span class="resource-copy">
-                                    <strong>@link.Platform</strong>
+                                    <strong>@link.Title</strong>
                                     <small>@link.Url <span aria-hidden="true">·</span> Added by @link.AddedBy</small>
                                 </span>
                                 <svg class="resource-arrow" aria-hidden="true"><use href="/images/icons.svg#arrow-right"></use></svg>
@@ -203,21 +267,30 @@
     public Guid ProjectId { get; set; }
 
     private WorkspaceProject? Project { get; set; }
+    private Guid? currentUserId;
     private string inviteCode = "";
     private string loadError = "";
     private string inviteError = "";
     private string taskError = "";
     private string linkError = "";
+    private string closeError = "";
     private string newTaskTitle = "";
+    private string newTaskAssignedUserId = "";
     private DateTime? newTaskDueDate;
     private string newLinkUrl = "";
-    private string newLinkSource = "";
+    private string newLinkTitle = "";
     private bool isLoading = true;
     private bool isCreatingInvite;
     private bool isSavingTask;
     private bool isSavingLink;
+    private bool isClosingProject;
+    private bool showCloseConfirmation;
     private bool showTaskForm;
     private bool showLinkForm;
+    private bool CanManageProject => Project?.Members.Any(member =>
+        member.UserId == currentUserId?.ToString() &&
+        (member.Role.Equals("owner", StringComparison.OrdinalIgnoreCase) ||
+         member.Role.Equals("admin", StringComparison.OrdinalIgnoreCase))) == true;
 
     protected override Task OnParametersSetAsync() => LoadAsync();
 
@@ -228,6 +301,7 @@
         try
         {
             Project = await Workspace.GetProjectAsync(ProjectId);
+            currentUserId = await Workspace.GetCurrentUserIdAsync();
         }
         catch (SupabaseSessionExpiredException)
         {
@@ -282,11 +356,26 @@
 
         isSavingTask = true;
         taskError = "";
+        Guid? assignedUserId = null;
+        if (!string.IsNullOrWhiteSpace(newTaskAssignedUserId))
+        {
+            if (!Guid.TryParse(newTaskAssignedUserId, out var parsedUserId) ||
+                !Project.Members.Any(member => member.UserId == parsedUserId.ToString()))
+            {
+                taskError = "Choose a valid project member or leave the task open for anyone to claim.";
+                isSavingTask = false;
+                return;
+            }
+
+            assignedUserId = parsedUserId;
+        }
+
         try
         {
-            await Workspace.AddTaskAsync(ProjectId, newTaskTitle, "", newTaskDueDate);
+            await Workspace.AddTaskAsync(ProjectId, newTaskTitle, "", newTaskDueDate, assignedUserId);
             newTaskTitle = "";
             newTaskDueDate = null;
+            newTaskAssignedUserId = "";
             showTaskForm = false;
             await LoadAsync();
         }
@@ -325,9 +414,9 @@
         linkError = "";
         try
         {
-            await Workspace.AddLinkAsync(ProjectId, uri.AbsoluteUri, newLinkSource);
+            await Workspace.AddLinkAsync(ProjectId, uri.AbsoluteUri, newLinkTitle);
             newLinkUrl = "";
-            newLinkSource = "";
+            newLinkTitle = "";
             showLinkForm = false;
             await LoadAsync();
         }
@@ -346,6 +435,62 @@
         finally
         {
             isSavingLink = false;
+        }
+    }
+
+    private async Task ClaimTaskAsync(WorkspaceTask task)
+    {
+        taskError = "";
+        try
+        {
+            if (!await Workspace.ClaimTaskAsync(ProjectId, task.Id))
+            {
+                taskError = "This task was claimed by another member or is no longer available.";
+                await LoadAsync();
+                return;
+            }
+
+            await LoadAsync();
+        }
+        catch (SupabaseSessionExpiredException)
+        {
+            Navigation.NavigateTo($"/account?returnUrl=%2Fproject%2F{ProjectId:D}", forceLoad: true);
+        }
+        catch (SupabaseRequestException exception)
+        {
+            taskError = exception.Message;
+        }
+        catch (HttpRequestException)
+        {
+            taskError = "Supabase couldn’t be reached. Check your connection and try again.";
+        }
+    }
+
+    private async Task CloseProjectAsync()
+    {
+        isClosingProject = true;
+        closeError = "";
+        try
+        {
+            await Workspace.CloseProjectAsync(ProjectId);
+            showCloseConfirmation = false;
+            await LoadAsync();
+        }
+        catch (SupabaseSessionExpiredException)
+        {
+            Navigation.NavigateTo($"/account?returnUrl=%2Fproject%2F{ProjectId:D}", forceLoad: true);
+        }
+        catch (SupabaseRequestException exception)
+        {
+            closeError = exception.Message;
+        }
+        catch (HttpRequestException)
+        {
+            closeError = "Supabase couldn’t be reached. Check your connection and try again.";
+        }
+        finally
+        {
+            isClosingProject = false;
         }
     }
 

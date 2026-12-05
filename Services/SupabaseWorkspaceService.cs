@@ -19,10 +19,12 @@ public sealed class SupabaseWorkspaceService(
     public async Task<WorkspaceDashboard> GetDashboardAsync(CancellationToken cancellationToken = default)
     {
         var projects = await GetAsync<List<ProjectRow>>(
-            "rest/v1/project?select=pid,title,description,owner_uid,created_at,project_member(uid,nickname,role),task(tid,title,description,status,due_at,created_by_uid,assigned_uid)&order=created_at.desc",
+            "rest/v1/project?select=pid,title,description,owner_uid,created_at,closed_at,project_member(uid,nickname,role),task(tid,title,description,status,due_at,created_by_uid,assigned_uid)&order=created_at.desc",
             cancellationToken) ?? [];
 
-        var cards = projects.Select(MapProject).ToArray();
+        var allProjects = projects.Select(MapProject).ToArray();
+        var cards = allProjects.Where(project => !project.IsClosed).ToArray();
+        var closedProjects = allProjects.Where(project => project.IsClosed).ToArray();
         var upcoming = cards.SelectMany(project => project.Tasks
                 .Where(task => task.Status != WorkspaceTaskStatus.Done)
                 .Select(task => new UpcomingWorkspaceTask(project.Id, project.Title, task)))
@@ -31,6 +33,7 @@ public sealed class SupabaseWorkspaceService(
 
         return new WorkspaceDashboard(
             cards,
+            closedProjects,
             upcoming,
             await GetProfileAsync(cancellationToken));
     }
@@ -38,7 +41,7 @@ public sealed class SupabaseWorkspaceService(
     public async Task<WorkspaceProject?> GetProjectAsync(Guid projectId, CancellationToken cancellationToken = default)
     {
         var rows = await GetAsync<List<ProjectRow>>(
-            $"rest/v1/project?select=pid,title,description,owner_uid,created_at,project_member(uid,nickname,role),task(tid,title,description,status,due_at,created_by_uid,assigned_uid),link(lid,url,source_platform,created_by_uid,created_at)&pid=eq.{projectId:D}&limit=1",
+            $"rest/v1/project?select=pid,title,description,owner_uid,created_at,closed_at,project_member(uid,nickname,role),task(tid,title,description,status,due_at,created_by_uid,assigned_uid),link(id,url,title,created_by_uid,created_at)&pid=eq.{projectId:D}&limit=1",
             cancellationToken);
 
         if (rows is not { Count: > 0 })
@@ -52,7 +55,7 @@ public sealed class SupabaseWorkspaceService(
             .Select(link => new WorkspaceLink(
                 link.Id,
                 link.Url,
-                string.IsNullOrWhiteSpace(link.SourcePlatform) ? "Website" : link.SourcePlatform,
+                link.Title,
                 GetMemberName(rows[0].Members, link.CreatedByUserId),
                 link.CreatedAt))
             .ToArray();
@@ -110,6 +113,7 @@ public sealed class SupabaseWorkspaceService(
         string title,
         string description,
         DateTime? dueDate,
+        Guid? assignedUserId,
         CancellationToken cancellationToken = default)
     {
         var userId = await GetUserIdAsync(cancellationToken);
@@ -122,8 +126,36 @@ public sealed class SupabaseWorkspaceService(
                 string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
                 "todo",
                 dueDate is null ? null : new DateTimeOffset(DateTime.SpecifyKind(dueDate.Value, DateTimeKind.Local)),
-                userId),
+                userId,
+                assignedUserId),
             cancellationToken);
+    }
+
+    public async Task<bool> ClaimTaskAsync(
+        Guid projectId,
+        Guid taskId,
+        CancellationToken cancellationToken = default)
+    {
+        return await PostRpcAsync<bool>(
+            "claim_project_task",
+            new ClaimTaskRpc(projectId, taskId),
+            cancellationToken);
+    }
+
+    public async Task CloseProjectAsync(
+        Guid projectId,
+        CancellationToken cancellationToken = default)
+    {
+        await PostRpcAsync<DateTimeOffset>(
+            "close_project",
+            new CloseProjectRpc(projectId),
+            cancellationToken);
+    }
+
+    public async Task<Guid> GetCurrentUserIdAsync(CancellationToken cancellationToken = default)
+    {
+        var userId = await GetUserIdAsync(cancellationToken);
+        return Guid.Parse(userId);
     }
 
     public async Task UpdateTaskStatusAsync(
@@ -150,7 +182,7 @@ public sealed class SupabaseWorkspaceService(
     public async Task AddLinkAsync(
         Guid projectId,
         string url,
-        string sourcePlatform,
+        string title,
         CancellationToken cancellationToken = default)
     {
         var userId = await GetUserIdAsync(cancellationToken);
@@ -160,7 +192,7 @@ public sealed class SupabaseWorkspaceService(
             new CreateLinkRequest(
                 projectId,
                 url.Trim(),
-                string.IsNullOrWhiteSpace(sourcePlatform) ? null : sourcePlatform.Trim(),
+                title.Trim(),
                 userId),
             cancellationToken);
     }
@@ -297,6 +329,7 @@ public sealed class SupabaseWorkspaceService(
                 task.Description ?? "",
                 ParseStatus(task.Status),
                 task.DueAt,
+                task.AssignedUserId,
                 GetMemberName(members, task.AssignedUserId),
                 GetMemberName(members, task.CreatedByUserId)))
             .ToArray();
@@ -307,6 +340,7 @@ public sealed class SupabaseWorkspaceService(
             row.Description ?? "",
             ownerName,
             row.CreatedAt,
+            row.ClosedAt is not null,
             members.Select(member => new WorkspaceMember(member.UserId, member.Nickname, member.Role)).ToArray(),
             tasks,
             []);
@@ -331,6 +365,7 @@ public sealed class SupabaseWorkspaceService(
         [property: JsonPropertyName("description")] string? Description,
         [property: JsonPropertyName("owner_uid")] string OwnerUserId,
         [property: JsonPropertyName("created_at")] DateTimeOffset CreatedAt,
+        [property: JsonPropertyName("closed_at")] DateTimeOffset? ClosedAt,
         [property: JsonPropertyName("project_member")] List<ProjectMemberRow>? Members,
         [property: JsonPropertyName("task")] List<TaskRow>? Tasks,
         [property: JsonPropertyName("link")] List<LinkRow>? Links);
@@ -350,9 +385,9 @@ public sealed class SupabaseWorkspaceService(
         [property: JsonPropertyName("assigned_uid")] string? AssignedUserId);
 
     private sealed record LinkRow(
-        [property: JsonPropertyName("lid")] Guid Id,
+        [property: JsonPropertyName("id")] Guid Id,
         [property: JsonPropertyName("url")] string Url,
-        [property: JsonPropertyName("source_platform")] string? SourcePlatform,
+        [property: JsonPropertyName("title")] string Title,
         [property: JsonPropertyName("created_by_uid")] string CreatedByUserId,
         [property: JsonPropertyName("created_at")] DateTimeOffset CreatedAt);
 
@@ -371,13 +406,21 @@ public sealed class SupabaseWorkspaceService(
     private sealed record CreateInviteRpc(
         [property: JsonPropertyName("target_pid")] Guid ProjectId);
 
+    private sealed record ClaimTaskRpc(
+        [property: JsonPropertyName("target_pid")] Guid ProjectId,
+        [property: JsonPropertyName("target_tid")] Guid TaskId);
+
+    private sealed record CloseProjectRpc(
+        [property: JsonPropertyName("target_pid")] Guid ProjectId);
+
     private sealed record CreateTaskRequest(
         [property: JsonPropertyName("pid")] Guid ProjectId,
         [property: JsonPropertyName("title")] string Title,
         [property: JsonPropertyName("description")] string? Description,
         [property: JsonPropertyName("status")] string Status,
         [property: JsonPropertyName("due_at")] DateTimeOffset? DueAt,
-        [property: JsonPropertyName("created_by_uid")] string CreatedByUserId);
+        [property: JsonPropertyName("created_by_uid")] string CreatedByUserId,
+        [property: JsonPropertyName("assigned_uid")] Guid? AssignedUserId);
 
     private sealed record UpdateTaskRequest(
         [property: JsonPropertyName("status")] string Status);
@@ -385,7 +428,7 @@ public sealed class SupabaseWorkspaceService(
     private sealed record CreateLinkRequest(
         [property: JsonPropertyName("pid")] Guid ProjectId,
         [property: JsonPropertyName("url")] string Url,
-        [property: JsonPropertyName("source_platform")] string? SourcePlatform,
+        [property: JsonPropertyName("title")] string Title,
         [property: JsonPropertyName("created_by_uid")] string CreatedByUserId);
 
     private sealed record UpdateProfileRequest(
@@ -394,6 +437,7 @@ public sealed class SupabaseWorkspaceService(
 
 public sealed record WorkspaceDashboard(
     IReadOnlyList<WorkspaceProject> Projects,
+    IReadOnlyList<WorkspaceProject> ClosedProjects,
     IReadOnlyList<UpcomingWorkspaceTask> UpcomingTasks,
     string DisplayName);
 
@@ -403,6 +447,7 @@ public sealed record WorkspaceProject(
     string Description,
     string OwnerName,
     DateTimeOffset CreatedAt,
+    bool IsClosed,
     IReadOnlyList<WorkspaceMember> Members,
     IReadOnlyList<WorkspaceTask> Tasks,
     IReadOnlyList<WorkspaceLink> Links);
@@ -415,13 +460,14 @@ public sealed record WorkspaceTask(
     string Description,
     WorkspaceTaskStatus Status,
     DateTimeOffset? DueAt,
+    string? AssignedUserId,
     string AssignedTo,
     string CreatedBy);
 
 public sealed record WorkspaceLink(
     Guid Id,
     string Url,
-    string Platform,
+    string Title,
     string AddedBy,
     DateTimeOffset CreatedAt);
 

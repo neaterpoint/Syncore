@@ -8,7 +8,9 @@ tasks. Projects are private to their members and use email one-time-code sign-in
 - Email OTP authentication with Supabase Auth
 - Project creation and invite-code joining
 - Project member profiles and nicknames
-- Shared resource links and task tracking
+- Shared resource links with descriptive titles
+- Assigned and claimable tasks with assignee-only status updates
+- Read-only closed projects retained in project history
 - Responsive Blazor UI styled with Tailwind CSS
 
 Real-time updates and billing are not included in this release.
@@ -53,17 +55,22 @@ files change, run `npm run css:watch` in another terminal.
    already been applied.
 2. Apply `supabase/migrations/20261126000200_backfill_existing_profiles.sql`.
    It can be run again safely.
-3. In **Authentication → Sign In / Providers → Email**, enable email OTP and
+3. Apply
+   `supabase/migrations/20261205000100_task_claims_project_closure_link_titles.sql`
+   to add task claiming, enforce closed-project read-only access, and replace
+   resource platform labels with titles. This migration also normalizes the
+   link primary-key column to `id`, including existing databases that use `lid`.
+4. In **Authentication → Sign In / Providers → Email**, enable email OTP and
    set the code length to six digits.
-4. In **Authentication → URL Configuration**, set the local Site URL to
+5. In **Authentication → URL Configuration**, set the local Site URL to
    `http://localhost:5083` and allow `http://localhost:5083/**`.
-5. In **Authentication → Emails → Magic link or OTP**, make sure the template
+6. In **Authentication → Emails → Magic link or OTP**, make sure the template
    displays `{{ .Token }}` as the code. Remove link-only placeholders if the
    app should prompt for a code.
-6. Configure a custom SMTP provider in **Authentication → SMTP Settings**.
+7. Configure a custom SMTP provider in **Authentication → SMTP Settings**.
    Supabase's default sender is restricted and rate-limited; it is intended
    only for testing.
-7. Store the project URL and publishable key as local .NET User Secrets:
+8. Store the project URL and publishable key as local .NET User Secrets:
 
    ```powershell
    dotnet user-secrets set "Supabase:Url" "https://YOUR_PROJECT_REF.supabase.co"
